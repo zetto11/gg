@@ -23,7 +23,11 @@ export default function Alerts() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
+  const [searchTerm, setSearchTerm] = useState('');
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
+  const [isMutating, setIsMutating] = useState(false);
 
   useEffect(() => {
     fetchAlerts();
@@ -49,6 +53,7 @@ export default function Alerts() {
   }, [socket]);
 
   const fetchAlerts = async () => {
+    setErrorMessage('');
     try {
       const res = await fetch('/api/alerts', { headers: { Authorization: `Bearer ${token}` } });
       const data = await res.json();
@@ -61,35 +66,93 @@ export default function Alerts() {
   };
 
   const acknowledgeAlert = async (id: number) => {
+    setErrorMessage('');
+    setSuccessMessage('');
     try {
       const res = await fetch(`/api/alerts/${id}/acknowledge`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (res.ok) {
-        setAlerts(prev => prev.map(a => a.id === id ? { ...a, is_acknowledged: true } : a));
+
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload.error || 'Failed to acknowledge alert.');
       }
-    } catch (err) {
+
+      setAlerts(prev => prev.map(a => a.id === id ? { ...a, is_acknowledged: true } : a));
+      setSelectedAlert(prev => (prev && prev.id === id ? { ...prev, is_acknowledged: true } : prev));
+      setSuccessMessage(`Alert #${id} acknowledged.`);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to acknowledge alert.');
       console.error(err);
     }
   };
 
   const acknowledgeAll = async () => {
-    if (!window.confirm("Acknowledge all active alerts?")) return;
+    if (!window.confirm('Acknowledge all active alerts?')) return;
+    setIsMutating(true);
+    setErrorMessage('');
+    setSuccessMessage('');
     try {
       const res = await fetch('/api/alerts/acknowledge-all', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (res.ok) {
-        setAlerts(prev => prev.map(a => ({ ...a, is_acknowledged: true })));
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || 'Failed to acknowledge all alerts.');
       }
-    } catch (err) {
+      setAlerts(prev => prev.map(a => ({ ...a, is_acknowledged: true })));
+      setSelectedAlert(prev => (prev ? { ...prev, is_acknowledged: true } : prev));
+      setSuccessMessage(`Acknowledged ${payload.updated ?? 0} alert(s).`);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to acknowledge all alerts.');
       console.error(err);
+    } finally {
+      setIsMutating(false);
     }
   };
 
-  const filteredAlerts = alerts.filter(a => filter === 'all' || a.severity === filter);
+  const purgeAlerts = async () => {
+    if (!window.confirm('Delete all incident records from the database? This cannot be undone.')) return;
+    setIsMutating(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+    try {
+      const res = await fetch('/api/alerts', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || 'Failed to purge alerts.');
+      }
+      setAlerts([]);
+      setSelectedAlert(null);
+      setSuccessMessage(`Purged ${payload.deleted ?? 0} alert(s) from the database.`);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to purge alerts.');
+      console.error(err);
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+  const filteredAlerts = alerts.filter((a) => {
+    if (filter !== 'all' && a.severity !== filter) return false;
+    if (!normalizedSearch) return true;
+
+    const searchable = [
+      a.type,
+      a.severity,
+      a.description,
+      a.affected_entity || '',
+      String(a.id)
+    ].join(' ').toLowerCase();
+
+    return searchable.includes(normalizedSearch);
+  });
 
   if (loading) return null;
 
@@ -117,14 +180,23 @@ export default function Alerts() {
            {user?.role === 'admin' && alerts.some(a => !a.is_acknowledged) && (
               <button 
                 onClick={acknowledgeAll}
-                className="btn-action bg-emerald-500 border-emerald-500 text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-400"
+                disabled={isMutating}
+                className="btn-action bg-emerald-500 border-emerald-500 text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Clear All Logs
               </button>
            )}
-           <button className="btn-action">Purge Database</button>
+           {user?.role === 'admin' && (
+             <button onClick={purgeAlerts} disabled={isMutating} className="btn-action disabled:opacity-50 disabled:cursor-not-allowed">Purge Database</button>
+           )}
         </div>
       </header>
+
+      {(errorMessage || successMessage) && (
+        <div className={`px-4 py-3 rounded-xl border text-xs uppercase tracking-widest font-black ${errorMessage ? 'bg-rose-500/10 border-rose-500/30 text-rose-400' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'}`}>
+          {errorMessage || successMessage}
+        </div>
+      )}
 
       <div className="glass-card overflow-hidden bg-brand-bg/50 backdrop-blur-2xl">
         <div className="p-4 border-b border-white/5 flex flex-col lg:flex-row gap-6 items-center justify-between bg-white/[0.02]">
@@ -148,7 +220,9 @@ export default function Alerts() {
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-700 group-focus-within:text-blue-500 transition-colors" size={14} />
                 <input 
                   type="text" 
-                  placeholder="FILTER BY INCIDENT HASH..." 
+                  placeholder="FILTER INCIDENTS (ID / TYPE / TEXT)..." 
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
                   className="input-soc w-full h-12 pl-12 bg-black/20 border-white/5 rounded-xl uppercase tracking-widest font-black text-[10px]"
                 />
              </div>
@@ -216,7 +290,8 @@ export default function Alerts() {
                               e.stopPropagation();
                               acknowledgeAlert(alert.id);
                             }}
-                            className="btn-action text-[9px] font-black uppercase tracking-widest border-emerald-500/30 text-emerald-500 bg-emerald-500/5 hover:bg-emerald-500 hover:text-white"
+                            disabled={isMutating}
+                            className="btn-action text-[9px] font-black uppercase tracking-widest border-emerald-500/30 text-emerald-500 bg-emerald-500/5 hover:bg-emerald-500 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
                            >
                              Clear Vector
                            </button>
@@ -390,7 +465,6 @@ export default function Alerts() {
                         onClick={(e) => {
                           e.stopPropagation();
                           acknowledgeAlert(selectedAlert.id);
-                          setSelectedAlert(prev => prev ? { ...prev, is_acknowledged: true } : null);
                         }}
                         className="px-12 py-5 bg-blue-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] shadow-[0_20px_40px_rgba(37,99,235,0.2)] hover:shadow-[0_20px_60px_rgba(37,99,235,0.4)] transition-all flex items-center gap-4"
                       >

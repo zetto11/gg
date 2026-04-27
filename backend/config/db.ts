@@ -16,6 +16,34 @@ export let pool: any = null;
 let sqliteDb: any = null;
 let isUsingSqlite = false;
 
+const ensureMySqlAlertSchema = async () => {
+  if (!pool) return;
+  const [rows]: any = await pool.execute(
+    `SELECT COUNT(*) as count
+     FROM information_schema.columns
+     WHERE table_schema = ?
+       AND table_name = 'alerts'
+       AND column_name = 'is_acknowledged'`,
+    [dbConfig.database]
+  );
+
+  if (!rows?.[0]?.count) {
+    await pool.execute(
+      "ALTER TABLE alerts ADD COLUMN is_acknowledged TINYINT(1) NOT NULL DEFAULT 0"
+    );
+  }
+};
+
+const ensureSqliteAlertSchema = () => {
+  if (!sqliteDb) return;
+  const tableInfo = sqliteDb.prepare("PRAGMA table_info(alerts)").all();
+  const hasAcknowledged = tableInfo.some((col: any) => col?.name === "is_acknowledged");
+
+  if (!hasAcknowledged) {
+    sqliteDb.exec("ALTER TABLE alerts ADD COLUMN is_acknowledged INTEGER NOT NULL DEFAULT 0");
+  }
+};
+
 export async function connectToDatabase() {
   try {
     console.log(`[DB] Attempting MySQL connection: ${dbConfig.host}:${dbConfig.port}...`);
@@ -23,11 +51,13 @@ export async function connectToDatabase() {
     const connection = await pool.getConnection();
     console.log("[DB] MySQL connection established.");
     connection.release();
+    await ensureMySqlAlertSchema();
     return true;
   } catch (err: any) {
     console.warn(`[DB] MySQL Failed (${err.code}). Activating SQLite Fallback...`);
     isUsingSqlite = true;
     setupSqlite();
+    ensureSqliteAlertSchema();
     return true;
   }
 }
@@ -67,6 +97,7 @@ function setupSqlite() {
       severity TEXT NOT NULL,
       description TEXT NOT NULL,
       camera_id INTEGER,
+      is_acknowledged INTEGER NOT NULL DEFAULT 0,
       timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS anomalies (
