@@ -19,7 +19,8 @@ import {
   Unlock,
   Eye,
   Activity,
-  MapPin
+  MapPin,
+  BrainCircuit
 } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
 
@@ -81,6 +82,7 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
     { to: '/map', icon: MapPin, label: 'Site Topology' },
     { to: '/network', icon: BarChart3, label: 'Network Matrix' },
     { to: '/alerts', icon: AlertTriangle, label: 'Incident Desk' },
+    { to: '/anomalies', icon: BrainCircuit, label: 'Anomaly Detection' },
     { to: '/logs', icon: History, label: 'Audit Trail' },
   ];
 

@@ -46,6 +46,7 @@ CREATE TABLE `alerts` (
   `severity` ENUM('low', 'medium', 'high', 'critical') NOT NULL,
   `description` TEXT NOT NULL,
   `camera_id` INT DEFAULT NULL,
+  `is_acknowledged` BOOLEAN NOT NULL DEFAULT FALSE,
   `timestamp` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT `fk_alerts_camera` FOREIGN KEY (`camera_id`) REFERENCES `cameras` (`id`) ON DELETE SET NULL,
   INDEX `idx_alerts_timestamp` (`timestamp`),
@@ -98,12 +99,12 @@ INSERT INTO `cameras` (`name`, `zone`, `ip_simulated`, `status`, `is_blocked`) V
 ('Cam_Office_ServerRoom', 'Office', '192.168.4.21', 'online', TRUE);
 
 -- Test Alerts
-INSERT INTO `alerts` (`type`, `severity`, `description`, `camera_id`, `timestamp`) VALUES
-('system', 'high', 'Camera node Cam_Factory_Line2: Heartbeat lost.', 4, NOW()),
-('system', 'low', 'Suspicious login attempt from unknown IP: 45.2.1.99', NULL, NOW()),
-('IDS', 'critical', 'IDS Warning: Distributed port scan detected on core network.', NULL, NOW()),
-('anomaly', 'medium', 'Anomaly: Unusual motion pattern detected in Factory Zone after hours.', 3, NOW()),
-('IDS', 'high', 'IDS Warning: Brute force attempt on SSH port (22).', NULL, NOW());
+INSERT INTO `alerts` (`type`, `severity`, `description`, `camera_id`, `is_acknowledged`, `timestamp`) VALUES
+('system', 'high', 'Camera node Cam_Factory_Line2: Heartbeat lost.', 4, FALSE, NOW()),
+('system', 'low', 'Suspicious login attempt from unknown IP: 45.2.1.99', NULL, FALSE, NOW()),
+('IDS', 'critical', 'IDS Warning: Distributed port scan detected on core network.', NULL, FALSE, NOW()),
+('anomaly', 'medium', 'Anomaly: Unusual motion pattern detected in Factory Zone after hours.', 3, FALSE, NOW()),
+('IDS', 'high', 'IDS Warning: Brute force attempt on SSH port (22).', NULL, FALSE, NOW());
 
 -- Test Anomalies
 INSERT INTO `anomalies` (`type`, `description`, `severity`, `timestamp`) VALUES
